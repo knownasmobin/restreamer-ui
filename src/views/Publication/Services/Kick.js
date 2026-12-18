@@ -10,11 +10,11 @@ import FormInlineButton from '../../../misc/FormInlineButton';
 
 const id = 'kick';
 const name = 'Kick';
-const version = '1.0';
+const version = '1.1';
 const stream_key_link = 'https://kick.com/dashboard/settings/stream';
 const description = (
 	<Trans>
-		Transmit your Livestream to an Kick.com RTMP service.{' '}
+		Transmit your Livestream to an Kick.com RTMPS or SRT service.{' '}
 		<Link color="secondary" target="_blank" href="https://help.kick.com/en/articles/7066931-how-to-stream-on-kick-com">
 			Here{' '}
 		</Link>
@@ -34,8 +34,8 @@ const author = {
 };
 const category = 'platform';
 const requires = {
-	protocols: ['rtmps'],
-	formats: ['flv'],
+	protocols: ['rtmps', 'srt'],
+	formats: ['flv', 'mpegts'],
 	codecs: {
 		audio: ['aac', 'mp3'],
 		video: ['h264'],
@@ -56,6 +56,10 @@ function init(settings) {
 	return initSettings;
 }
 
+function isSRT(url) {
+	return url.startsWith('srt://');
+}
+
 function Service({ settings = {}, skills = {}, metadata = {}, streams = [], onChange = function (output, settings) {} }) {
 	settings = init(settings);
 
@@ -70,13 +74,22 @@ function Service({ settings = {}, skills = {}, metadata = {}, streams = [], onCh
 	};
 
 	const createOutput = (settings) => {
-		const output = {
+		// SRT: Kick's dashboard URL already carries streamid/passphrase, use it verbatim
+		if (isSRT(settings.server_url)) {
+			return {
+				address: settings.server_url,
+				options: ['-bsf:v', 'dump_extra', '-f', 'mpegts'],
+			};
+		}
+
+		return {
 			address: settings.server_url,
 			options: ['-rtmp_playpath', settings.stream_key, '-f', 'flv'],
 		};
-
-		return output;
 	};
+
+	const srt = isSRT(settings.server_url);
+	const valid = srt || settings.server_url.startsWith('rtmps://');
 
 	return (
 		<Grid container spacing={2}>
@@ -84,29 +97,39 @@ function Service({ settings = {}, skills = {}, metadata = {}, streams = [], onCh
 				<TextField
 					variant="outlined"
 					fullWidth
-					placeholder="rtmps://your-id.global-contribute.live-video.net"
+					placeholder="rtmps://your-id.global-contribute.live-video.net or srt://your-id.srt.live-video.net:9000?streamid=..."
 					label={<Trans>Server URL</Trans>}
 					value={settings.server_url}
 					onChange={handleChange('server_url')}
-					error={settings.server_url.includes('rtmps://') ? false : true}
-					helperText={settings.server_url.includes('rtmps://') ? false : 'Please enter a valid RTMPS URL.'}
+					error={!valid}
+					helperText={
+						!valid
+							? 'Please enter a valid RTMPS or SRT URL.'
+							: srt
+								? 'SRT: paste the full "SRT endpoint" from Kick dashboard (Stream URL & Key > Advanced settings).'
+								: false
+					}
 				/>
 			</Grid>
-			<Grid item xs={12} md={9}>
-				<TextField
-					variant="outlined"
-					fullWidth
-					placeholder="abc123"
-					label={<Trans>Stream key</Trans>}
-					value={settings.stream_key}
-					onChange={handleChange('stream_key')}
-				/>
-			</Grid>
-			<Grid item xs={12} md={3}>
-				<FormInlineButton target="blank" href={stream_key_link} component="a">
-					<Trans>GET</Trans>
-				</FormInlineButton>
-			</Grid>
+			{!srt && (
+				<>
+					<Grid item xs={12} md={9}>
+						<TextField
+							variant="outlined"
+							fullWidth
+							placeholder="abc123"
+							label={<Trans>Stream key</Trans>}
+							value={settings.stream_key}
+							onChange={handleChange('stream_key')}
+						/>
+					</Grid>
+					<Grid item xs={12} md={3}>
+						<FormInlineButton target="blank" href={stream_key_link} component="a">
+							<Trans>GET</Trans>
+						</FormInlineButton>
+					</Grid>
+				</>
+			)}
 		</Grid>
 	);
 }
